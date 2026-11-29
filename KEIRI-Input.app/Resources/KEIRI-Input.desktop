@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Categories=X-GNUstep;
+Name=KEIRI-Input
+StartupWMClass=KEIRI-Input
+Comment=Survive by monney
+Exec=/usr/bin/openapp KEIRI-Input
+MimeType=
