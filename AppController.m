@@ -104,6 +104,8 @@
   [selectedAccountBalanceField setEditable: NO];
   [selectedAccountBalanceField setSelectable: YES];
   [dayField setDelegate: self];
+  if ([summaryField isKindOfClass: [NSTextField class]])
+    [(NSTextField *)summaryField setDelegate: self];
   [targetBalanceField setDelegate: self];
   if (targetBalanceLabel != nil)
     [targetBalanceLabel setStringValue: @"Real balance:"];
@@ -594,6 +596,10 @@ invalidTransactionFile:
         {
           [self setShiwakeNames: accounts];
         }
+      else if (accountMovingMode)
+        {
+          [self setShiwakeNames: accounts];
+        }
       else
         {
               NSMutableArray *shiwakeNames = [NSMutableArray arrayWithArray:
@@ -682,12 +688,19 @@ invalidTransactionFile:
       NSString *dayCommand = [[dayField stringValue]
                                stringByTrimmingCharactersInSet:
                                  [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+      NSString *summaryCommand = [[summaryField stringValue]
+                                   stringByTrimmingCharactersInSet:
+                                     [NSCharacterSet whitespaceAndNewlineCharacterSet]];
       BOOL startRenameCommand =
         [dayCommand caseInsensitiveCompare: @"account"] == NSOrderedSame;
+      BOOL startMoveCommand =
+        [summaryCommand caseInsensitiveCompare: @"move"] == NSOrderedSame;
       [updateButton setEnabled: accountRenamingMode ||
-                                editingTransaction != nil ||
-                                selectedAccount != nil ||
-                                startRenameCommand];
+                                (!accountMovingMode &&
+                                 (editingTransaction != nil ||
+                                  selectedAccount != nil ||
+                                  startRenameCommand ||
+                                  startMoveCommand))];
     }
 }
 
@@ -723,6 +736,59 @@ invalidTransactionFile:
 - (void) endAccountRenaming
 {
   accountRenamingMode = NO;
+  editingTransaction = nil;
+  [transactionTable setEnabled: YES];
+  [self refreshViews];
+  [amountField setStringValue: @""];
+  [dayField setStringValue: [self currentDayString]];
+  [summaryField setStringValue: @""];
+  [self setSelectedShiwakeName:
+    savedShiwakeName == nil ? @"Unfind amount" : savedShiwakeName];
+  [savedShiwakeName release];
+  savedShiwakeName = nil;
+  [self updateActionButtonTitle];
+}
+
+- (void) beginAccountMoving
+{
+  if ([accounts count] < 2)
+    {
+      [self showInputError: @"At least two accounts are required to move money."];
+      return;
+    }
+
+  accountMovingMode = YES;
+  [savedShiwakeName release];
+  savedShiwakeName = [[self selectedShiwakeName] copy];
+  editingTransaction = nil;
+  [transactionTable deselectAll: self];
+  [transactionTable setEnabled: NO];
+  [amountField setStringValue: @""];
+  [self setShiwakeNames: accounts];
+
+  NSString *destination = [self selectedShiwakeName];
+  if (![accounts containsObject: destination] ||
+      [destination isEqualToString: selectedAccount])
+    {
+      NSEnumerator *enumerator = [accounts objectEnumerator];
+      destination = nil;
+      NSString *account;
+      while ((account = [enumerator nextObject]) != nil)
+        if (![account isEqualToString: selectedAccount])
+          {
+            destination = account;
+            break;
+          }
+    }
+  if (destination != nil)
+    [self setSelectedShiwakeName: destination];
+  [summaryField setStringValue: @"move"];
+  [self updateActionButtonTitle];
+}
+
+- (void) endAccountMoving
+{
+  accountMovingMode = NO;
   editingTransaction = nil;
   [transactionTable setEnabled: YES];
   [self refreshViews];
@@ -880,11 +946,21 @@ invalidTransactionFile:
       NSString *command = [[dayField stringValue]
                             stringByTrimmingCharactersInSet:
                               [NSCharacterSet whitespaceAndNewlineCharacterSet]];
-      if (accountRenamingMode &&
-          [command caseInsensitiveCompare: @"set"] == NSOrderedSame)
-        [self endAccountRenaming];
+      if ([command caseInsensitiveCompare: @"set"] == NSOrderedSame)
+        {
+          if (accountRenamingMode)
+            [self endAccountRenaming];
+          else if (accountMovingMode)
+            [self endAccountMoving];
+        }
       else
         [self updateActionButtonTitle];
+      return;
+    }
+
+  if ([notification object] == summaryField)
+    {
+      [self updateActionButtonTitle];
       return;
     }
 
@@ -972,6 +1048,94 @@ invalidTransactionFile:
   if (accountRenamingMode)
     return;
 
+  if (accountMovingMode)
+    {
+      NSString *destination = [[self selectedShiwakeName]
+                                stringByTrimmingCharactersInSet:
+                                  [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+      NSString *day = [[dayField stringValue]
+                        stringByTrimmingCharactersInSet:
+                          [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+      NSString *amountString = [[amountField stringValue]
+                                 stringByTrimmingCharactersInSet:
+                                   [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+      if ([day length] == 0)
+        day = [self currentDayString];
+      if (![self isValidDayString: day])
+        {
+          [self showInputError: @"Enter the date as YYYY-MM-DD."];
+          return;
+        }
+      if ([selectedAccount length] == 0)
+        {
+          [self showInputError: @"Select the account to move money from."];
+          return;
+        }
+      if ([destination length] == 0 ||
+          ![accounts containsObject: destination])
+        {
+          [self showInputError: @"Select the account to move money to."];
+          return;
+        }
+      if ([selectedAccount isEqualToString: destination])
+        {
+          [self showInputError: @"Choose a different destination account."];
+          return;
+        }
+      if ([amountString length] == 0)
+        {
+          [self showInputError: @"Enter a transaction amount."];
+          return;
+        }
+
+      NSDecimalNumber *amount = [self decimalNumberFromString: amountString];
+      if (amount == nil ||
+          [amount compare: [NSDecimalNumber zero]] != NSOrderedDescending)
+        {
+          [self showInputError: @"Enter a valid amount greater than zero."];
+          return;
+        }
+
+      NSMutableDictionary *outgoing = [NSMutableDictionary dictionary];
+      [outgoing setObject: [NSNumber numberWithUnsignedInteger:
+                              nextTransactionID]
+                   forKey: @"id"];
+      [outgoing setObject: day forKey: @"day"];
+      [outgoing setObject: selectedAccount forKey: @"account"];
+      [outgoing setObject: destination forKey: @"shiwake"];
+      [outgoing setObject: @"move" forKey: @"summary"];
+      [outgoing setObject: [amount decimalNumberByMultiplyingBy:
+                              [NSDecimalNumber decimalNumberWithString: @"-1"]]
+                   forKey: @"value"];
+
+      NSMutableDictionary *incoming = [NSMutableDictionary dictionary];
+      [incoming setObject: [NSNumber numberWithUnsignedInteger:
+                              nextTransactionID + 1]
+                   forKey: @"id"];
+      [incoming setObject: day forKey: @"day"];
+      [incoming setObject: destination forKey: @"account"];
+      [incoming setObject: selectedAccount forKey: @"shiwake"];
+      [incoming setObject: @"move" forKey: @"summary"];
+      [incoming setObject: amount forKey: @"value"];
+
+      [transactions addObject: outgoing];
+      [transactions addObject: incoming];
+      if (![self saveTransactions])
+        {
+          [transactions removeObject: outgoing];
+          [transactions removeObject: incoming];
+          return;
+        }
+
+      nextTransactionID += 2;
+      [self refreshViews];
+      [transactionTable deselectAll: self];
+      [amountField setStringValue: @""];
+      [summaryField setStringValue: @"move"];
+      [self updateActionButtonTitle];
+      return;
+    }
+
   NSString *account = selectedAccount;
   NSString *shiwake = [[self selectedShiwakeName]
                         stringByTrimmingCharactersInSet:
@@ -1051,6 +1215,18 @@ invalidTransactionFile:
       [self beginAccountRenaming];
       return;
     }
+
+  NSString *summaryCommand = [[summaryField stringValue]
+                               stringByTrimmingCharactersInSet:
+                                 [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if ([summaryCommand caseInsensitiveCompare: @"move"] == NSOrderedSame)
+    {
+      [self beginAccountMoving];
+      return;
+    }
+
+  if (accountMovingMode)
+    return;
 
   if (editingTransaction == nil)
     {
@@ -1177,7 +1353,7 @@ invalidTransactionFile:
 
   if ([notification object] != transactionTable)
     return;
-  if (accountRenamingMode)
+  if (accountRenamingMode || accountMovingMode)
     return;
 
   NSInteger row = [transactionTable selectedRow];
@@ -1223,6 +1399,31 @@ invalidTransactionFile:
       [self setSelectedShiwakeName: account];
       [amountField setStringValue: @""];
       [summaryField setStringValue: @""];
+      [self refreshBalanceFields];
+      [transactionTable reloadData];
+      return;
+    }
+
+  if (accountMovingMode)
+    {
+      NSString *destination = [self selectedShiwakeName];
+      if (![accounts containsObject: destination] ||
+          [destination isEqualToString: selectedAccount])
+        {
+          NSEnumerator *enumerator = [accounts objectEnumerator];
+          destination = nil;
+          NSString *candidate;
+          while ((candidate = [enumerator nextObject]) != nil)
+            if (![candidate isEqualToString: selectedAccount])
+              {
+                destination = candidate;
+                break;
+              }
+        }
+      if (destination != nil)
+        [self setSelectedShiwakeName: destination];
+      [amountField setStringValue: @""];
+      [summaryField setStringValue: @"move"];
       [self refreshBalanceFields];
       [transactionTable reloadData];
       return;

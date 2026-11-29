@@ -50,6 +50,7 @@
   BOOL transactionStorageReady;
   BOOL accountNameStorageReady;
   BOOL accountRenamingMode;
+  BOOL accountMovingMode;
 
   NSWindow *shiwakeReportWindow;
   NSPopUpButton *reportShiwakeFilter;
@@ -102,6 +103,8 @@
 - (void) updateActionButtonTitle;
 - (void) beginAccountRenaming;
 - (void) endAccountRenaming;
+- (void) beginAccountMoving;
+- (void) endAccountMoving;
 - (void) renameSelectedAccount;
 - (void) showInputError: (NSString *)message;
 - (NSMutableDictionary *) transactionAtVisibleRow: (NSInteger)row;

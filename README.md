@@ -7,6 +7,10 @@ track balances across cash, bank, point, and investment accounts.
 ## Features
 
 - Add and edit dated transactions with an account, category, amount, and note.
+- Move money between accounts: enter `move` in Summary, click Update, choose
+  the source account on the left and destination in Shiwake, then enter an
+  amount and click Add. Enter `set` in Day to leave move mode. Each transfer
+  creates matching outgoing and incoming transactions.
 - View transaction history and running balances for each account.
 - Set or correct an account balance and view its difference from the target.
 - Summarize category totals over a selected date range.

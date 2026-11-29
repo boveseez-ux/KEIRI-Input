@@ -22,7 +22,7 @@ include $(GNUSTEP_MAKEFILES)/common.make
 #
 # Application
 #
-VERSION = 2.1
+VERSION = 3.1
 PACKAGE_NAME = KEIRI-Input
 APP_NAME = KEIRI-Input
 KEIRI-Input_APPLICATION_ICON = 
